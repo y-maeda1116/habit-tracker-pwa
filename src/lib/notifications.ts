@@ -1,3 +1,5 @@
+import { toISODate } from "./dates.js";
+
 export type NotificationPermissionLike = "default" | "granted" | "denied" | "unsupported";
 
 /** 現在の通知権限を取得する。Notification 自体が無い環境では "unsupported" を返す。 */
@@ -26,6 +28,9 @@ export interface NotifyDeps {
   permission: () => NotificationPermissionLike;
   showNotification: (title: string, body: string) => void;
   hasPendingHabits: () => boolean;
+  /** 最後に通知した日付（YYYY-MM-DD）。未通知なら null */
+  getLastNotifiedDate: () => string | null;
+  setLastNotifiedDate: (iso: string) => void;
 }
 
 export function enableNotifications(deps: NotifyDeps): Promise<NotificationPermissionLike> {
@@ -37,8 +42,56 @@ export function enableNotifications(deps: NotifyDeps): Promise<NotificationPermi
 
 export function notifyIfPending(deps: NotifyDeps, now: Date, notifyHour: number): boolean {
   if (!shouldNotifyNow(now, notifyHour)) return false;
+  const today = toISODate(now);
+  // 同じ日に何度も通知しない（通知時刻後にアプリを開き直しても 1 日 1 回）
+  if (deps.getLastNotifiedDate() === today) return false;
   if (!deps.hasPendingHabits()) return false;
   if (deps.permission() !== "granted") return false;
   deps.showNotification("習慣トラッカー", "今日未完了の習慣があります");
+  deps.setLastNotifiedDate(today);
   return true;
+}
+
+/** 通知時刻の少し後に起動する。タイマーの早発火で時刻直前に起きても当日分を確実に通知するため。 */
+export const NOTIFY_CHECK_OFFSET_MS = 60_000;
+
+export interface TimerApi {
+  setTimeout: (fn: () => void, ms: number) => unknown;
+  clearTimeout: (id: unknown) => void;
+  now: () => Date;
+}
+
+export interface NotifyScheduler {
+  /** 現在の通知時刻でチェックし直し、次回のタイマーを張り直す（既存タイマーは破棄） */
+  start: (notifyHour: number) => void;
+  stop: () => void;
+}
+
+export function createNotifyScheduler(deps: NotifyDeps, timers: TimerApi): NotifyScheduler {
+  let timerId: unknown = undefined;
+  let active = false;
+
+  const schedule = (notifyHour: number): void => {
+    const delay = msUntilNextNotify(timers.now(), notifyHour) + NOTIFY_CHECK_OFFSET_MS;
+    timerId = timers.setTimeout(() => {
+      notifyIfPending(deps, timers.now(), notifyHour);
+      if (active) schedule(notifyHour);
+    }, delay);
+  };
+
+  const stop = (): void => {
+    active = false;
+    if (timerId !== undefined) timers.clearTimeout(timerId);
+    timerId = undefined;
+  };
+
+  return {
+    start: (notifyHour) => {
+      stop();
+      active = true;
+      notifyIfPending(deps, timers.now(), notifyHour);
+      schedule(notifyHour);
+    },
+    stop,
+  };
 }
