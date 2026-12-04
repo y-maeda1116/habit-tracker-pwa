@@ -26,7 +26,8 @@ export function msUntilNextNotify(now: Date, notifyHour: number): number {
 export interface NotifyDeps {
   requestPermission: () => Promise<NotificationPermissionLike>;
   permission: () => NotificationPermissionLike;
-  showNotification: (title: string, body: string) => void;
+  /** 通知の表示。Promise を返す場合は完了（成功）を待ってから通知日を保存する */
+  showNotification: (title: string, body: string) => void | Promise<void>;
   hasPendingHabits: () => boolean;
   /** 最後に通知した日付（YYYY-MM-DD）。未通知なら null */
   getLastNotifiedDate: () => string | null;
@@ -40,15 +41,42 @@ export function enableNotifications(deps: NotifyDeps): Promise<NotificationPermi
   return deps.requestPermission();
 }
 
-export function notifyIfPending(deps: NotifyDeps, now: Date, notifyHour: number): boolean {
+/** 通知の送信中（二重送信防止）。deps 単位で管理する */
+const inFlight = new WeakSet<NotifyDeps>();
+/** 通知に成功した日付をメモリにも保持する。ストレージへの保存に失敗しても同一セッションでの再通知を防ぐ */
+const notifiedInMemory = new WeakMap<NotifyDeps, string>();
+
+/**
+ * 条件を満たせば通知し、成功した場合だけ通知日を保存する。
+ * 通知に失敗（reject）した場合は通知日を保存せず false を返す（次回のチェックで再試行できる）。
+ */
+export async function notifyIfPending(
+  deps: NotifyDeps,
+  now: Date,
+  notifyHour: number
+): Promise<boolean> {
   if (!shouldNotifyNow(now, notifyHour)) return false;
   const today = toISODate(now);
   // 同じ日に何度も通知しない（通知時刻後にアプリを開き直しても 1 日 1 回）
-  if (deps.getLastNotifiedDate() === today) return false;
+  if (notifiedInMemory.get(deps) === today || deps.getLastNotifiedDate() === today) return false;
   if (!deps.hasPendingHabits()) return false;
   if (deps.permission() !== "granted") return false;
-  deps.showNotification("習慣トラッカー", "今日未完了の習慣があります");
-  deps.setLastNotifiedDate(today);
+  // 送信中の再呼び出し（起動直後のチェックと設定変更の重なりなど）で二重に通知しない
+  if (inFlight.has(deps)) return false;
+  inFlight.add(deps);
+  try {
+    await deps.showNotification("習慣トラッカー", "今日未完了の習慣があります");
+  } catch {
+    return false;
+  } finally {
+    inFlight.delete(deps);
+  }
+  notifiedInMemory.set(deps, today);
+  try {
+    deps.setLastNotifiedDate(today);
+  } catch {
+    // 保存に失敗しても通知は成功済み。メモリ上の通知日で同一セッションの再通知は防ぐ
+  }
   return true;
 }
 
@@ -74,7 +102,7 @@ export function createNotifyScheduler(deps: NotifyDeps, timers: TimerApi): Notif
   const schedule = (notifyHour: number): void => {
     const delay = msUntilNextNotify(timers.now(), notifyHour) + NOTIFY_CHECK_OFFSET_MS;
     timerId = timers.setTimeout(() => {
-      notifyIfPending(deps, timers.now(), notifyHour);
+      void notifyIfPending(deps, timers.now(), notifyHour);
       if (active) schedule(notifyHour);
     }, delay);
   };
@@ -89,7 +117,7 @@ export function createNotifyScheduler(deps: NotifyDeps, timers: TimerApi): Notif
     start: (notifyHour) => {
       stop();
       active = true;
-      notifyIfPending(deps, timers.now(), notifyHour);
+      void notifyIfPending(deps, timers.now(), notifyHour);
       schedule(notifyHour);
     },
     stop,

@@ -199,9 +199,7 @@ function setupNotifications(): void {
       {
         requestPermission: () => Notification.requestPermission(),
         permission: () => currentPermission(),
-        showNotification: (title: string, body: string) => {
-          reg.showNotification(title, { body });
-        },
+        showNotification: (title: string, body: string) => reg.showNotification(title, { body }),
         hasPendingHabits: () => hasPendingHabitsToday(),
         getLastNotifiedDate: () =>
           loadJSON<string | null>(storage, STORAGE_KEYS.lastNotified, null),
