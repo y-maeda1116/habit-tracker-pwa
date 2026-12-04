@@ -2,6 +2,7 @@ export const STORAGE_KEYS = {
   habits: "habit-tracker:habits",
   records: "habit-tracker:records",
   settings: "habit-tracker:settings",
+  lastNotified: "habit-tracker:last-notified",
 } as const;
 
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;

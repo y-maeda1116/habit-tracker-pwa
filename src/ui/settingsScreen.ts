@@ -75,6 +75,15 @@ export function renderSettings(
   }
   root.appendChild(notify);
 
+  // iOS の PWA はアプリを閉じている間に通知を出せない（Web Push 以外のローカル通知はバックグラウンド不可）
+  if (install.isIOS) {
+    const note = document.createElement("div");
+    note.className = "install-hint";
+    note.textContent =
+      "iOSではアプリを開いている間（通知時刻を過ぎてアプリを開いたときを含む）のみ通知されます。バックグラウンドでの通知には対応していません。";
+    root.appendChild(note);
+  }
+
   // --- アプリインストール ---
   // 既にインストール済みなら何も表示しない。
   // iOS は beforeinstallprompt 非対応のため案内のみ。

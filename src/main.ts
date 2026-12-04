@@ -1,19 +1,18 @@
 import "./styles.css";
-import type { AppState, Records } from "./types.js";
+import type { AppState } from "./types.js";
 import { DEFAULT_SETTINGS } from "./types.js";
 import { STORAGE_KEYS, loadJSON, saveJSON, browserStorage } from "./lib/storage.js";
 import { todayISO } from "./lib/dates.js";
-import { addHabit, deleteHabit, toggleRecord } from "./lib/habits.js";
+import { addHabit, deleteHabit, pendingHabits, toggleRecord } from "./lib/habits.js";
 import { applyTheme, resolveTheme } from "./ui/theme.js";
 import { renderToday, type TodayHandlers } from "./ui/todayScreen.js";
 import { renderMonth, type MonthCtx, type MonthHandlers } from "./ui/monthScreen.js";
 import { renderSettings, type InstallUiState, type SettingsHandlers } from "./ui/settingsScreen.js";
 import {
-  notifyIfPending,
   enableNotifications,
-  msUntilNextNotify,
+  createNotifyScheduler,
   currentPermission,
-  type NotifyDeps,
+  type NotifyScheduler,
 } from "./lib/notifications.js";
 import { isIOS, type BeforeInstallPromptEvent } from "./lib/pwa-install.js";
 
@@ -92,6 +91,8 @@ const settingsHandlers: SettingsHandlers = {
   onChangeHour: (hour) => {
     state = { ...state, settings: { ...state.settings, notifyHour: hour } };
     persist(state);
+    // 通知時刻の変更を即座に反映する（旧時刻のタイマーを破棄して張り直す）
+    notifyScheduler?.start(hour);
   },
   onChangeTheme: (theme) => {
     state = { ...state, settings: { ...state.settings, theme } };
@@ -104,6 +105,8 @@ const settingsHandlers: SettingsHandlers = {
       permission: () => currentPermission(),
       showNotification: () => undefined,
       hasPendingHabits: () => false,
+      getLastNotifiedDate: () => null,
+      setLastNotifiedDate: () => undefined,
     }).then(() => rerender());
   },
   onInstall: () => {
@@ -178,40 +181,39 @@ function setupInstallPrompt(): void {
   });
 }
 
+// 通知時刻の変更時に張り直せるよう、スケジューラはモジュールスコープに保持する
+let notifyScheduler: NotifyScheduler | null = null;
+
 function hasPendingHabitsToday(): boolean {
-  const records = loadJSON<Records>(browserStorage(), STORAGE_KEYS.records, {});
-  const todayKey = todayISO();
-  return Object.values(records).some((d) => d[todayKey] !== true);
+  // 記録の有無ではなく習慣一覧を基準にし、まだ一度もチェックしていない習慣も未完了として扱う
+  return pendingHabits(state.habits, state.records, todayISO()).length > 0;
 }
 
-function setupNotifications(notifyHour: number): void {
+function setupNotifications(): void {
   const regPromise = navigator.serviceWorker?.getRegistration();
   if (!regPromise) return;
   void regPromise.then((reg) => {
     if (!reg) return;
-    const deps = {
-      requestPermission: () => Notification.requestPermission(),
-      permission: () => currentPermission(),
-      showNotification: (title: string, body: string) => {
-        reg.showNotification(title, { body });
+    const storage = browserStorage();
+    notifyScheduler = createNotifyScheduler(
+      {
+        requestPermission: () => Notification.requestPermission(),
+        permission: () => currentPermission(),
+        showNotification: (title: string, body: string) => reg.showNotification(title, { body }),
+        hasPendingHabits: () => hasPendingHabitsToday(),
+        getLastNotifiedDate: () =>
+          loadJSON<string | null>(storage, STORAGE_KEYS.lastNotified, null),
+        setLastNotifiedDate: (iso) => saveJSON(storage, STORAGE_KEYS.lastNotified, iso),
       },
-      hasPendingHabits: () => hasPendingHabitsToday(),
-    };
-    const now = new Date();
-    notifyIfPending(deps, now, notifyHour);
-    scheduleNextNotify(deps, notifyHour);
+      {
+        setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+        clearTimeout: (id) => globalThis.clearTimeout(id as ReturnType<typeof setTimeout>),
+        now: () => new Date(),
+      }
+    );
+    // 起動後に設定画面で変更された値を使えるよう、state の現在値で開始する
+    notifyScheduler.start(state.settings.notifyHour);
   });
-}
-
-// タイマーの早発火で通知時刻直前に起きても確実に当日分を通知できるよう、時刻の少し後に起動する
-const NOTIFY_CHECK_OFFSET_MS = 60_000;
-
-function scheduleNextNotify(deps: NotifyDeps, notifyHour: number): void {
-  const delay = msUntilNextNotify(new Date(), notifyHour) + NOTIFY_CHECK_OFFSET_MS;
-  globalThis.setTimeout(() => {
-    notifyIfPending(deps, new Date(), notifyHour);
-    scheduleNextNotify(deps, notifyHour);
-  }, delay);
 }
 
 export function main(): void {
@@ -226,7 +228,7 @@ export function main(): void {
   setupTabNavigation();
   rerender();
   setupInstallPrompt();
-  void setupNotifications(state.settings.notifyHour);
+  setupNotifications();
 }
 
 main();

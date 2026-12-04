@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { addHabit, deleteHabit, toggleRecord, isDone, getStreak } from "./habits.js";
+import { addHabit, deleteHabit, toggleRecord, isDone, getStreak, pendingHabits } from "./habits.js";
 
 describe("addHabit", () => {
   it("新しい習慣を末尾に追加する", () => {
@@ -40,5 +40,38 @@ describe("isDone / getStreak", () => {
   });
   it("getStreak: 今日から連続した達成日数", () => {
     expect(getStreak(records, "1", "2026-06-19")).toBe(2);
+  });
+});
+
+describe("pendingHabits", () => {
+  const h1 = { id: "1", title: "a", createdAt: "x" };
+  const h2 = { id: "2", title: "b", createdAt: "x" };
+
+  it("記録が空でも、追加しただけの習慣は未完了として返す", () => {
+    expect(pendingHabits([h1, h2], {}, "2026-06-19")).toEqual([h1, h2]);
+  });
+
+  it("当日完了済みの習慣は除外し、records にキーが無い習慣は含める", () => {
+    const records = { "1": { "2026-06-19": true } };
+    expect(pendingHabits([h1, h2], records, "2026-06-19")).toEqual([h2]);
+  });
+
+  it("チェックを外した習慣（false）は未完了として返す", () => {
+    const records = { "1": { "2026-06-19": false } };
+    expect(pendingHabits([h1], records, "2026-06-19")).toEqual([h1]);
+  });
+
+  it("別の日の完了は当日の判定に影響しない", () => {
+    const records = { "1": { "2026-06-18": true } };
+    expect(pendingHabits([h1], records, "2026-06-19")).toEqual([h1]);
+  });
+
+  it("習慣が無ければ空配列", () => {
+    expect(pendingHabits([], { "9": { "2026-06-19": false } }, "2026-06-19")).toEqual([]);
+  });
+
+  it("全習慣が完了済みなら空配列", () => {
+    const records = { "1": { "2026-06-19": true }, "2": { "2026-06-19": true } };
+    expect(pendingHabits([h1, h2], records, "2026-06-19")).toEqual([]);
   });
 });

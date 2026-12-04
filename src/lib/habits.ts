@@ -27,6 +27,11 @@ export function isDone(records: Records, id: string, iso: string): boolean {
   return records[id]?.[iso] === true;
 }
 
+/** 指定日に未完了の習慣を返す。records にキーが無い習慣（未記録）も未完了として扱う。 */
+export function pendingHabits(habits: Habit[], records: Records, iso: string): Habit[] {
+  return habits.filter((h) => !isDone(records, h.id, iso));
+}
+
 export function toggleRecord(records: Records, id: string, iso: string): Records {
   const current = records[id]?.[iso] === true;
   return { ...records, [id]: { ...records[id], [iso]: !current } };
