@@ -8,7 +8,10 @@ jobs:
   build-and-test:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # ブラウザで動く Web アプリなので、ビルドとテストは Linux だけで確かめる。
+        # macOS の実行環境は混雑時に割り当てられず取り消されることがあり、
+        # Dependabot の自動マージが止まる原因になっていた (2026-12-11)。
+        os: [ubuntu-latest]
         node-version: [24]
     runs-on: ${{ matrix.os }}
     steps:
