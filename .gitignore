@@ -31,3 +31,5 @@ coverage/
 
 # Serena MCP
 .serena/
+test-results/
+playwright-report/
