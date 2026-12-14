@@ -16,6 +16,11 @@ export function renderMonth(state: AppState, ctx: MonthCtx, handlers: MonthHandl
   const root = document.createElement("section");
   root.className = "screen screen-month";
 
+  // 選んでいた習慣が削除されていたら、先頭の習慣を表示する（選択欄の表示と合わせる）
+  const habitId = state.habits.some((h) => h.id === ctx.selectedId)
+    ? (ctx.selectedId as string)
+    : (state.habits[0]?.id ?? "");
+
   const selectRow = document.createElement("div");
   selectRow.className = "row";
   const select = document.createElement("select");
@@ -23,7 +28,7 @@ export function renderMonth(state: AppState, ctx: MonthCtx, handlers: MonthHandl
     const opt = document.createElement("option");
     opt.value = h.id;
     opt.textContent = h.title;
-    if (h.id === ctx.selectedId) opt.selected = true;
+    if (h.id === habitId) opt.selected = true;
     select.appendChild(opt);
   }
   select.addEventListener("change", () => handlers.onSelectHabit(select.value));
@@ -53,7 +58,6 @@ export function renderMonth(state: AppState, ctx: MonthCtx, handlers: MonthHandl
     e.textContent = w;
     grid.appendChild(e);
   }
-  const habitId = ctx.selectedId ?? state.habits[0]?.id ?? "";
   const cells = monthCells(ctx.year, ctx.month, state.records, habitId);
   for (const c of cells) {
     const cell = document.createElement("span");
