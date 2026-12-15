@@ -12,13 +12,14 @@ export function shouldNotifyNow(now: Date, notifyHour: number): boolean {
 }
 
 export function msUntilNextNotify(now: Date, notifyHour: number): number {
-  const target = new Date(now);
-  target.setHours(notifyHour, 0, 0, 0);
-  let delay = target.getTime() - now.getTime();
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const d = now.getDate();
+  let delay = new Date(y, m, d, notifyHour, 0, 0, 0).getTime() - now.getTime();
   if (delay <= 0) {
-    // 通知時刻を過ぎていれば翌日の同時刻まで待つ
-    target.setDate(target.getDate() + 1);
-    delay = target.getTime() - now.getTime();
+    // 通知時刻を過ぎていれば翌日の同時刻まで待つ。
+    // 今日の時刻をずらして作ると、夏時間の始まる日に存在しない時刻が次の時刻へ寄せられたまま翌日へ持ち越されるので、翌日の日付から作り直す
+    delay = new Date(y, m, d + 1, notifyHour, 0, 0, 0).getTime() - now.getTime();
   }
   return delay;
 }
