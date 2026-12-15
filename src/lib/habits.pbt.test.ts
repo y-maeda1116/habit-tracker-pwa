@@ -15,6 +15,14 @@ import {
 // 別途の検証で確かめた性質を、実装そのものに対するプロパティテストにしたもの。
 
 const DAY_MS = 86_400_000;
+// 夏時間の切り替え日は 1 日が 23 時間・25 時間になる（CI の UTC や日本では起きないが、利用者の端末では起きる）
+const HOUR_MS = 3_600_000;
+/** モデル: 次の通知時刻（今日の h 時。過ぎていれば、暦の上で翌日の h 時） */
+function nextTargetModel(now: Date, h: number): number {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, 0, 0, 0);
+  if (today.getTime() > now.getTime()) return today.getTime();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, h, 0, 0, 0).getTime();
+}
 const isLeap = (y: number): boolean => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 const daysIn = (y: number, m: number): number =>
   [31, isLeap(y) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
@@ -198,7 +206,8 @@ describe("msUntilNextNotify（次の通知までの待ち時間）", () => {
       fc.property(nowArb, hourArb, (now, h) => {
         const d = msUntilNextNotify(now, h);
         expect(d).toBeGreaterThan(0);
-        expect(d).toBeLessThanOrEqual(DAY_MS);
+        expect(d).toBeLessThanOrEqual(DAY_MS + HOUR_MS);
+        expect(d).toBe(nextTargetModel(now, h) - now.getTime());
       }),
       { numRuns: 1000 }
     );
@@ -208,12 +217,10 @@ describe("msUntilNextNotify（次の通知までの待ち時間）", () => {
     fc.assert(
       fc.property(nowArb, hourArb, (now, h) => {
         const t = new Date(now.getTime() + msUntilNextNotify(now, h));
-        expect([t.getHours(), t.getMinutes(), t.getSeconds(), t.getMilliseconds()]).toEqual([
-          h,
-          0,
-          0,
-          0,
-        ]);
+        expect([t.getMinutes(), t.getSeconds(), t.getMilliseconds()]).toEqual([0, 0, 0]);
+        // h 時が存在しない日（夏時間の始まりの日）は、Date が次の時刻に寄せる。それ以外は h 時ちょうど
+        const exists = new Date(t.getFullYear(), t.getMonth(), t.getDate(), h).getHours() === h;
+        if (exists) expect(t.getHours()).toBe(h);
       }),
       { numRuns: 1000 }
     );
@@ -227,9 +234,9 @@ describe("msUntilNextNotify（次の通知までの待ち時間）", () => {
         );
         const delay = msUntilNextNotify(now, h);
         expect(delay).toBeGreaterThan(0);
-        expect(delay).toBeLessThanOrEqual(DAY_MS);
+        expect(delay).toBeLessThanOrEqual(DAY_MS + HOUR_MS);
         // 通知時刻を過ぎていなければ当日、過ぎていれば（ちょうども含む）翌日
-        expect(delay).toBe(off < 0 ? -off : DAY_MS - off);
+        expect(delay).toBe(nextTargetModel(now, h) - now.getTime());
       }),
       { numRuns: 500 }
     );
@@ -239,7 +246,9 @@ describe("msUntilNextNotify（次の通知までの待ち時間）", () => {
     fc.assert(
       fc.property(dateArb, hourArb, (d, h) => {
         const now = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, 0, 0, 0);
-        expect(msUntilNextNotify(now, h)).toBe(DAY_MS);
+        const tomorrow = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, h, 0, 0, 0);
+        // 暦の上で翌日の同じ時刻（ふつうは 24 時間後、夏時間の切り替え日は 23・25 時間後）
+        expect(msUntilNextNotify(now, h)).toBe(tomorrow.getTime() - now.getTime());
       }),
       { numRuns: 300 }
     );
@@ -263,8 +272,8 @@ describe("msUntilNextNotify（次の通知までの待ち時間）", () => {
           0
         ).getTime();
         expect(wake.getTime() + next).toBe(nextTarget + NOTIFY_CHECK_OFFSET_MS);
-        if (early === 0) expect(next).toBe(DAY_MS);
-        expect(next).toBeGreaterThan(DAY_MS - NOTIFY_CHECK_OFFSET_MS - 1);
+        if (early === 0) expect(next).toBe(nextTarget - target);
+        expect(next).toBeGreaterThan(DAY_MS - HOUR_MS - NOTIFY_CHECK_OFFSET_MS - 1);
       }),
       { numRuns: 300 }
     );
@@ -298,10 +307,12 @@ describe("msUntilNextNotify（次の通知までの待ち時間）", () => {
           now = new Date(now.getTime() + delays[delays.length - 1]);
           pending?.();
         }
-        // 2 回目以降（通知時刻 + 60 秒に起きた後）は 1 日（夏時間の無い環境）
+        // 2 回目以降（通知時刻 + 60 秒に起きた後）は約 1 日（夏時間の切り替え日は ±1 時間）
         expect(delays).toHaveLength(4);
-        expect(delays[2]).toBe(DAY_MS);
-        expect(delays[3]).toBe(DAY_MS);
+        for (const ms of delays.slice(2)) {
+          expect(ms).toBeGreaterThanOrEqual(DAY_MS - HOUR_MS);
+          expect(ms).toBeLessThanOrEqual(DAY_MS + HOUR_MS);
+        }
       }),
       { numRuns: 200 }
     );
