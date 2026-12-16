@@ -19,7 +19,7 @@ iOS（Safari / ホーム画面追加済み PWA）はバックグラウンドの 
 | レイヤ | 技術 |
 |---|---|
 | ビルド / Dev | Vite |
-| 言語 | TypeScript 7 beta（`@typescript/native-preview` / tsgo で型チェック） |
+| 言語 | TypeScript 7（`@typescript/native` の `tsc` で型チェック。typescript-eslint が読む API は `@typescript/typescript6`（`typescript` の別名）で、公式の side-by-side 構成） |
 | PWA | vite-plugin-pwa（Workbox） |
 | テスト | Vitest |
 | データ | LocalStorage |
@@ -36,7 +36,7 @@ npm run dev      # http://localhost:5173/habit-tracker-pwa/
 
 ```bash
 npm test             # ユニットテスト（src/lib）
-npm run typecheck    # tsgo による型チェック
+npm run typecheck    # TypeScript 7 (tsc) による型チェック
 npm run lint         # ESLint
 npm run format:check # Prettier
 npm run build        # 本番ビルド（dist/）
