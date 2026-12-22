@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { addDays, buildMonthGrid, toISODate } from "./dates.js";
 import { getStreak } from "./habits.js";
 import {
